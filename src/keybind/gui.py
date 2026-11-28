@@ -7,6 +7,25 @@ import os
 
 from .data_model import Config, KeyCombo, Shortcut, ShortcutAction
 
+# Keys the GUI accepts in a key-combo field. Anything not here is treated as a
+# typo (or a stray word) and ignored instead of being written into the config.
+VALID_KEYS = {
+    # Modifiers
+    "ctrl", "control", "shift", "alt", "altgr", "win", "windows", "super",
+    "cmd", "meta", "menu", "fn", "caps", "caps_lock",
+    # The literal +/- (pynput-ambiguous keys the user actually needs)
+    "+", "-",
+    # Function / navigation / misc
+    "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
+    "space", "tab", "enter", "return", "escape", "esc", "backspace", "delete",
+    "del", "home", "end", "pageup", "pagedown", "insert",
+    "up", "down", "left", "right",
+    "num", "numlock", "scrolllock",
+}
+VALID_KEYS |= {chr(c) for c in range(ord("a"), ord("z") + 1)}   # a-z
+VALID_KEYS |= {str(d) for d in range(10)}                        # 0-9
+VALID_KEYS |= set("!@#$%^&*()=<>?/\\~[]{};':\",._- ")            # common symbols
+
 
 def main():
     """Entry point for the keybind GUI."""
@@ -106,13 +125,19 @@ class KeybindApp:
         for key_name in shortcut.combo.keys:
             entry = tk.Entry(keys_frame, width=6, font=("Consolas", 9))
             entry.insert(0, key_name)
-            entry.config(state="readonly")
-            key_entries.append(entry)
             entry.pack(side=tk.LEFT, padx=1)
+            # Allow editing ANY key field (including the first), by typing the
+            # key name. <KeyRelease> fires for both plain chars and for
+            # modifier key-presses (ctrl/shift/...), which we map to names.
+            entry.bind("<KeyRelease>", lambda e, w=entry: self._on_keyentry(e, w))
+            key_entries.append(entry)
 
         def add_key():
             if len(key_entries) < 5:
                 e = tk.Entry(keys_frame, width=6, font=("Consolas", 9))
+                e.bind("<KeyRelease>", lambda ev, w=e: self._on_keyentry(ev, w))
+                # side=tk.LEFT is the fix: without it the new field pushes the
+                # row down instead of lining up in the key-combo row.
                 e.pack(side=tk.LEFT, padx=1)
                 key_entries.append(e)
                 e.focus_set()
@@ -172,6 +197,40 @@ class KeybindApp:
             "shortcut": shortcut,
         })
 
+    def _on_keyentry(self, event, entry):
+        """Edit a key-combo field by typing.
+
+        pynput/tkinter report modifier keys (ctrl/shift/alt/win/...) as special
+        keys; tkinter fires <KeyRelease> for them too. We map the reported
+        keysym to the name the engine expects and write it into the field, so
+        you can (re)type e.g. ``ctrl`` or ``shift`` in the first field.
+        """
+        ks = event.keysym.lower()
+        # Modifier / special keys -> their keybind name.
+        if ks.startswith("control"):
+            name = "ctrl"
+        elif ks.startswith("shift"):
+            name = "shift"
+        elif ks.startswith("alt"):
+            name = "altgr" if "gr" in ks else "alt"
+        elif ks in ("win", "cmd", "super", "windows"):
+            name = "win"
+        elif ks.startswith("menu"):
+            name = "menu"
+        elif ks.startswith("caps"):
+            name = "caps"
+        elif ks in ("plus", "add"):
+            name = "+"
+        else:
+            # Regular typed character (letter/digit/symbol).
+            ch = event.char
+            if ch and len(ch) == 1 and not ch.isspace():
+                name = ch.lower()
+            else:
+                return
+        entry.delete(0, tk.END)
+        entry.insert(0, name)
+
     def _refresh_rows(self):
         """Rebuild all row widgets from config."""
         for w in self._row_widgets:
@@ -190,8 +249,14 @@ class KeybindApp:
             sc.action.is_link = w["is_link_var"].get()
             sc.action.text = w["text_var"].get().strip()
             sc.action.url = w["url_var"].get().strip()
-            keys = [e.get().strip().lower() for e in w["key_entries"] if e.get().strip()]
-            if len(keys) >= 2:
+            # Reflect the fields exactly as shown (no silent len>=2 gate, which
+            # previously left the combo stale and masked empty/typed fields).
+            keys = [
+                e.get().strip().lower()
+                for e in w["key_entries"]
+                if e.get().strip() and e.get().strip().lower() in VALID_KEYS
+            ]
+            if keys:
                 sc.combo = KeyCombo(keys=keys)
 
     def _on_add_shortcut(self):
@@ -222,7 +287,28 @@ class KeybindApp:
         self.config.save()
         if self._engine:
             self._engine.reload()
-        self._status_label.config(text="Saved & applied", fg="green")
+        empty = self._count_empty_keyfields()
+        if empty:
+            self._status_label.config(
+                text="Saved, but %d field(s) have no valid key" % empty, fg="orange"
+            )
+        else:
+            self._status_label.config(text="Saved & applied", fg="green")
+
+    def _count_empty_keyfields(self):
+        """How many shortcut rows have fewer than 2 usable keys (a single key
+        alone is a valid combo, but a row with <2 is almost certainly a mistake
+        the user should notice)."""
+        bad = 0
+        for w in self._row_widgets:
+            keys = [
+                e.get().strip().lower()
+                for e in w["key_entries"]
+                if e.get().strip() and e.get().strip().lower() in VALID_KEYS
+            ]
+            if len(keys) < 2:
+                bad += 1
+        return bad
 
     def _on_close(self):
         """Cleanup on window close."""

@@ -16,17 +16,12 @@ _MODIFIER_KEYS = {
 def combo_to_hotkey_str(combo) -> str:
     """Convert a KeyCombo to pynput's GlobalHotKeys string format.
 
-    Modifiers like ctrl/shift/alt are wrapped in angle brackets:
-    ["ctrl", "shift", "f"] -> "<ctrl>+<shift>+f"
+    Delegates to ``KeyCombo.to_pynput_str``: modifiers (ctrl/shift/alt) are
+    wrapped in angle brackets, and literal ``+``/``-`` keys are encoded as
+    their virtual-key codes (``<107>``/``<109>``) so pynput matches the real
+    keys.
     """
-    parts = []
-    for k in combo.keys:
-        kl = k.lower()
-        if kl in _MODIFIER_KEYS:
-            parts.append(f"<{kl}>")
-        else:
-            parts.append(k)
-    return "+".join(parts)
+    return combo.to_pynput_str()
 
 
 class KeybindEngine:
@@ -82,6 +77,7 @@ class KeybindEngine:
 
     def _start_listener(self):
         from pynput import keyboard
+        from pynput.keyboard import HotKey
 
         config = self._config_loader()
         shortcuts = config.get_enabled_shortcuts()
@@ -92,16 +88,27 @@ class KeybindEngine:
         combo_map = {}
         for sc in shortcuts:
             combo_str = combo_to_hotkey_str(sc.combo)
+            try:
+                # Validate the hotkey string up-front so one bad shortcut
+                # can't take the whole listener down (GlobalHotKeys would
+                # raise and none of the shortcuts would fire).
+                HotKey(HotKey.parse(combo_str), None)
+            except Exception:
+                continue  # skip this malformed shortcut
             combo_map[combo_str] = sc
 
-        def on_hotkey(combo_str):
-            sc = combo_map.get(combo_str)
-            if sc:
-                self._action_handler(sc.action)
+        if not combo_map:
+            self._listener = None
+            return
 
-        handlers = {
-            cs: (lambda s, cs=cs: on_hotkey(cs)) for cs in combo_map
-        }
+        def make_handler(combo_str):
+            def _activate():
+                sc = combo_map.get(combo_str)
+                if sc:
+                    self._action_handler(sc.action)
+            return _activate
+
+        handlers = {cs: make_handler(cs) for cs in combo_map}
 
         self._listener = keyboard.GlobalHotKeys(handlers)
         self._listener.daemon = True

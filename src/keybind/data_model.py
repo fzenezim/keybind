@@ -23,6 +23,32 @@ class KeyCombo:
     def to_str(self) -> str:
         return "+".join(self.keys)
 
+    def to_pynput_str(self) -> str:
+        """String for pynput GlobalHotKeys, e.g. '<ctrl>+<shift>+f'.
+
+        Modifiers (ctrl/shift/alt/...) are wrapped in angle brackets. The
+        literal ``+`` and ``-`` keys are encoded as their virtual-key codes
+        (``<107>`` VK_ADD, ``<109>`` VK_SUBTRACT) because pynput **normalizes**
+        non-modifier keys to their VK form on press — so a bare ``-`` in the
+        hotkey string would never match the real ``-`` key (which arrives as
+        ``<109>``). ``+`` must be bracketed anyway (pynput splits on ``+``).
+        """
+        _MODS = {
+            "ctrl", "control", "shift", "alt", "altgr", "win", "windows",
+            "super", "cmd", "meta", "menu", "fn", "caps", "caps_lock",
+        }
+        _VK = {"+": "107", "-": "109"}  # literal +/- -> VK codes
+        parts = []
+        for k in self.keys:
+            kl = k.lower()
+            if kl in _MODS:
+                parts.append(f"<{kl}>")
+            elif k in _VK:
+                parts.append(f"<{_VK[k]}>")
+            else:
+                parts.append(k)
+        return "+".join(parts)
+
 
 @dataclass
 class ShortcutAction:

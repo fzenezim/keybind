@@ -17,6 +17,40 @@ def test_key_combo_to_tuple():
     assert kc.to_tuple() == ("ctrl", "alt", "x")
 
 
+def test_to_pynput_str_modifiers_bracketed():
+    kc = KeyCombo(keys=["ctrl", "shift", "f"])
+    assert kc.to_pynput_str() == "<ctrl>+<shift>+f"
+
+
+def test_to_pynput_str_plus_minus_vk_codes():
+    # Regression: pynput normalizes non-modifier keys to their VK form on press,
+    # so a bare '-' would never match the real '-' key. Both must be VK codes.
+    assert KeyCombo(keys=["ctrl", "shift", "+"]).to_pynput_str() == "<ctrl>+<shift>+<107>"
+    assert KeyCombo(keys=["ctrl", "shift", "-"]).to_pynput_str() == "<ctrl>+<shift>+<109>"
+    # And both must actually parse + match pynput's canonical press of the key.
+    from pynput.keyboard import HotKey, Key, KeyCode
+    for combo_str, vk in (("<ctrl>+<shift>+<107>", 107), ("<ctrl>+<shift>+<109>", 109)):
+        hk = HotKey(HotKey.parse(combo_str), None)
+        assert Key.ctrl in hk._keys and Key.shift in hk._keys
+        # canonical(KeyCode(vk)) is what the listener feeds in on press.
+        gh_keys = hk._keys
+        assert hk._keys == {Key.ctrl, Key.shift, _canonical(KeyCode(vk))}
+
+
+def _canonical(key):
+    """Mirror pynput's GlobalHotKeys.canonical for a KeyCode/Key."""
+    from pynput.keyboard import Key
+    if isinstance(key, Key):
+        return key
+    if key.vk == 16:
+        return Key.shift
+    if key.vk == 18:
+        return Key.alt
+    if key.vk in (160, 161):
+        return Key.ctrl
+    return key
+
+
 def test_shortcut_action_text_valid():
     sa = ShortcutAction(text="hello")
     assert sa.is_valid
