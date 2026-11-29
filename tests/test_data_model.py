@@ -22,19 +22,34 @@ def test_to_pynput_str_modifiers_bracketed():
     assert kc.to_pynput_str() == "<ctrl>+<shift>+f"
 
 
-def test_to_pynput_str_plus_minus_vk_codes():
-    # Regression: pynput normalizes non-modifier keys to their VK form on press,
-    # so a bare '-' would never match the real '-' key. Both must be VK codes.
-    assert KeyCombo(keys=["ctrl", "shift", "+"]).to_pynput_str() == "<ctrl>+<shift>+<107>"
-    assert KeyCombo(keys=["ctrl", "shift", "-"]).to_pynput_str() == "<ctrl>+<shift>+<109>"
-    # And both must actually parse + match pynput's canonical press of the key.
+def test_to_pynput_str_matches_real_key_press():
+    """Regression: pynput normalizes a pressed key to VK (symbols) or char
+    (letters/digits). The hotkey string must contain the *same* form, or
+    ``key in self._keys`` never matches and the shortcut silently never fires.
+
+    We verify, for each key type, that the encoded combo actually *matches*
+    the canonical key the listener feeds for a real press — layout-independent.
+    """
     from pynput.keyboard import HotKey, Key, KeyCode
-    for combo_str, vk in (("<ctrl>+<shift>+<107>", 107), ("<ctrl>+<shift>+<109>", 109)):
-        hk = HotKey(HotKey.parse(combo_str), None)
+    from keybind.data_model import _vk_for_char, _encode_key
+
+    # '+' and '-' : encoded as the physical key's VK (layout-dependent),
+    # and must match the KeyCode(VK) the listener feeds when that key is pressed.
+    for ch in ("+", "-"):
+        combo = KeyCombo(keys=["ctrl", "shift", ch])
+        combo_str = combo.to_pynput_str()
+        hk = HotKey(HotKey.parse(combo_str), None)  # must not raise
         assert Key.ctrl in hk._keys and Key.shift in hk._keys
-        # canonical(KeyCode(vk)) is what the listener feeds in on press.
-        gh_keys = hk._keys
-        assert hk._keys == {Key.ctrl, Key.shift, _canonical(KeyCode(vk))}
+        # the listener feeds KeyCode(VK) for a symbol press:
+        vk = _vk_for_char(ch)
+        assert vk is not None
+        assert hk._keys == {Key.ctrl, Key.shift, KeyCode(vk)}
+
+    # letters & digits : encoded as bare char, must match KeyCode(char).
+    for ch in ("a", "1"):
+        combo = KeyCombo(keys=["ctrl", ch])
+        hk = HotKey(HotKey.parse(combo.to_pynput_str()), None)
+        assert hk._keys == {Key.ctrl, KeyCode.from_char(ch)}
 
 
 def _canonical(key):
@@ -71,6 +86,16 @@ def test_shortcut_action_empty_url_invalid():
     assert not sa.is_valid
 
 
+def test_shortcut_action_program_valid():
+    sa = ShortcutAction(program="notepad")
+    assert sa.is_valid
+
+
+def test_shortcut_action_program_empty_invalid():
+    sa = ShortcutAction(program="")
+    assert not sa.is_valid
+
+
 def test_shortcut_to_dict_roundtrip():
     sc = Shortcut(
         combo=KeyCombo(keys=["ctrl", "shift", "f"]),
@@ -82,6 +107,18 @@ def test_shortcut_to_dict_roundtrip():
     assert sc2.combo.keys == ["ctrl", "shift", "f"]
     assert sc2.action.text == "hello"
     assert sc2.enabled is True
+
+
+def test_shortcut_to_dict_roundtrip_program():
+    sc = Shortcut(
+        combo=KeyCombo(keys=["ctrl", "alt", "p"]),
+        action=ShortcutAction(program="C:\\\\Windows\\\\notepad.exe"),
+        enabled=True,
+    )
+    d = sc.to_dict()
+    assert d["action"]["program"] == "C:\\\\Windows\\\\notepad.exe"
+    sc2 = Shortcut.from_dict(d)
+    assert sc2.action.program == "C:\\\\Windows\\\\notepad.exe"
 
 
 def test_config_save_and_load(tmp_path):

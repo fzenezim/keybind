@@ -17,9 +17,10 @@ def combo_to_hotkey_str(combo) -> str:
     """Convert a KeyCombo to pynput's GlobalHotKeys string format.
 
     Delegates to ``KeyCombo.to_pynput_str``: modifiers (ctrl/shift/alt) are
-    wrapped in angle brackets, and literal ``+``/``-`` keys are encoded as
-    their virtual-key codes (``<107>``/``<109>``) so pynput matches the real
-    keys.
+    wrapped in angle brackets, letters/digits stay as bare chars, and symbols
+    are encoded as the virtual-key code of the physical key that produces
+    them (``VkKeyScanW``), so the string matches what pynput feeds on a real
+    key press — on any keyboard layout.
     """
     return combo.to_pynput_str()
 
@@ -125,15 +126,37 @@ def _default_config_loader():
 
 
 def _default_action_handler(action: ShortcutAction) -> None:
-    """Built-in handler: type text with pyautogui or open URL in browser."""
+    """Built-in handler: type text (pyautogui), open a URL, or launch a program.
+
+    Priority: URL (if ``is_link``) > program (if ``program`` set) > text.
+    """
     if action.is_link:
         url = action.url.strip()
         if url:
             if not url.startswith(("http://", "https://")):
                 url = "https://" + url
             webbrowser.open(url)
-    else:
-        text = action.text
-        if text:
-            import pyautogui
-            pyautogui.write(text)
+        return
+
+    program = action.program.strip()
+    if program:
+        # Launch a program / open a file, like clicking a hardware macro key.
+        # ``os.startfile`` handles .exe, .url, folders and documents via the
+        # OS shell; falls back to ``subprocess.Popen`` for bare commands
+        # (e.g. "notepad") and detaches so the keybind process is never blocked.
+        try:
+            import os, subprocess, sys
+            if os.path.exists(program):
+                os.startfile(program)
+            else:
+                # bare command name — let the shell resolve it (PATH, .exe, etc.)
+                creation = 0x00000008  # DETACHED_PROCESS
+                subprocess.Popen(program, shell=True, creationflags=creation)
+        except Exception as exc:
+            print(f"[keybind] failed to launch {program!r}: {exc}", file=sys.stderr)
+        return
+
+    text = action.text
+    if text:
+        import pyautogui
+        pyautogui.write(text)

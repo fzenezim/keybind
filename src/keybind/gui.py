@@ -150,13 +150,17 @@ class KeybindApp:
         tk.Button(keys_frame, text="+", width=2, command=add_key).pack(side=tk.LEFT, padx=(2, 0))
         tk.Button(keys_frame, text="-", width=2, command=remove_key).pack(side=tk.LEFT, padx=(0, 4))
 
-        # Action area
+        # Action area — 3 modes: TEXT (type), URL (browser), PROGRAM (launch).
+        # TEXT and URL are the two fields the user always sees; PROGRAM appears
+        # only when the user checks the "Programa" box (keeps the row compact).
         action_frame = tk.Frame(row)
         action_frame.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
 
         is_link_var = tk.BooleanVar(value=shortcut.action.is_link)
+        is_prog_var = tk.BooleanVar(value=bool(shortcut.action.program.strip()))
         text_var = tk.StringVar(value=shortcut.action.text)
         url_var = tk.StringVar(value=shortcut.action.url)
+        prog_var = tk.StringVar(value=shortcut.action.program)
 
         text_entry = tk.Entry(action_frame, textvariable=text_var)
         text_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
@@ -164,17 +168,32 @@ class KeybindApp:
         url_entry = tk.Entry(action_frame, textvariable=url_var)
         url_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
 
-        def toggle_link():
-            if is_link_var.get():
-                text_entry.config(state="disabled")
-                url_entry.config(state="normal")
-            else:
-                text_entry.config(state="normal")
-                url_entry.config(state="disabled")
+        prog_entry = tk.Entry(action_frame, textvariable=prog_var)
+        prog_entry.pack_forget()  # shown only when "Programa" is checked
 
-        link_chk = tk.Checkbutton(action_frame, text="URL", variable=is_link_var, command=toggle_link)
+        def refresh_mode():
+            is_link = is_link_var.get()
+            is_prog = is_prog_var.get()
+            # Exactly one mode active. If none, default to TEXT.
+            if is_link:
+                state_t, state_u, state_p = "disabled", "normal", "disabled"
+            elif is_prog:
+                state_t, state_u, state_p = "disabled", "disabled", "normal"
+            else:
+                state_t, state_u, state_p = "normal", "disabled", "disabled"
+            text_entry.config(state=state_t)
+            url_entry.config(state=state_u)
+            prog_entry.config(state=state_p)
+            if is_prog:
+                prog_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, before=prog_chk)
+            else:
+                prog_entry.pack_forget()
+
+        link_chk = tk.Checkbutton(action_frame, text="URL", variable=is_link_var, command=refresh_mode)
         link_chk.pack(side=tk.LEFT, padx=(4, 0))
-        toggle_link()
+        prog_chk = tk.Checkbutton(action_frame, text="Programa", variable=is_prog_var, command=refresh_mode)
+        prog_chk.pack(side=tk.LEFT, padx=(4, 0))
+        refresh_mode()
 
         # Delete row button
         def delete_row():
@@ -193,7 +212,9 @@ class KeybindApp:
             "key_entries": key_entries,
             "text_var": text_var,
             "url_var": url_var,
+            "prog_var": prog_var,
             "is_link_var": is_link_var,
+            "is_prog_var": is_prog_var,
             "shortcut": shortcut,
         })
 
@@ -249,6 +270,11 @@ class KeybindApp:
             sc.action.is_link = w["is_link_var"].get()
             sc.action.text = w["text_var"].get().strip()
             sc.action.url = w["url_var"].get().strip()
+            sc.action.program = w["prog_var"].get().strip()
+            # Only one action mode is meaningful: URL > program > text.
+            # Clear the other fields so a saved row doesn't fire two things.
+            if sc.action.is_link:
+                sc.action.program = ""
             # Reflect the fields exactly as shown (no silent len>=2 gate, which
             # previously left the combo stale and masked empty/typed fields).
             keys = [
