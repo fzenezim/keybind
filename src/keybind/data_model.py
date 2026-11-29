@@ -12,6 +12,20 @@ def _config_path() -> str:
     return os.path.join(appdata, "keybind.json")
 
 
+def _strip_wrapping_quotes(s: str) -> str:
+    """Remove a single pair of wrapping quotes from a string, if present.
+
+    Users often paste paths like ``"C:\\\\Program Files\\\\app.exe"`` with the
+    surrounding quotes. ``os.path.exists`` treats those quotes as part of the
+    filename and fails, so we strip them so the path resolves. A *bare* command
+    like ``notepad`` (no quotes) is left untouched.
+    """
+    s = s.strip()
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in ('"', "'"):
+        return s[1:-1].strip()
+    return s
+
+
 def _vk_for_char(ch: str):
     """Virtual-key code of the physical key that produces ``ch``, or None.
 
@@ -178,6 +192,12 @@ class Config:
         """Save config to JSON file."""
         p = path or _config_path()
         data = {"shortcuts": [s.to_dict() for s in self.shortcuts]}
+        # Strip stray wrapping quotes from program paths (the user may paste
+        # "C:\\...\app.exe" with quotes, which breaks os.path.exists at launch).
+        for sc in data["shortcuts"]:
+            sc["action"]["program"] = _strip_wrapping_quotes(
+                sc["action"].get("program", "")
+            )
         with open(p, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
 

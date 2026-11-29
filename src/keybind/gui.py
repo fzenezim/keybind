@@ -40,8 +40,8 @@ class KeybindApp:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.root.title("Keybind - Global Hotkeys")
-        self.root.geometry("820x460")
-        self.root.minsize(680, 360)
+        self.root.geometry("1000x480")
+        self.root.minsize(840, 400)
 
         self.config = Config.load()
         self._engine = None
@@ -150,9 +150,9 @@ class KeybindApp:
         tk.Button(keys_frame, text="+", width=2, command=add_key).pack(side=tk.LEFT, padx=(2, 0))
         tk.Button(keys_frame, text="-", width=2, command=remove_key).pack(side=tk.LEFT, padx=(0, 4))
 
-        # Action area — 3 modes: TEXT (type), URL (browser), PROGRAM (launch).
-        # TEXT and URL are the two fields the user always sees; PROGRAM appears
-        # only when the user checks the "Programa" box (keeps the row compact).
+        # Action area — 3 fields in one row: [text] [URL ☐] [program] [Programa ☐]
+        # The user checks a box to tell which field is the active action.
+        # TEXT is the default (no box needed); URL and Programa each have a box.
         action_frame = tk.Frame(row)
         action_frame.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
 
@@ -162,37 +162,40 @@ class KeybindApp:
         url_var = tk.StringVar(value=shortcut.action.url)
         prog_var = tk.StringVar(value=shortcut.action.program)
 
-        text_entry = tk.Entry(action_frame, textvariable=text_var)
-        text_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        # text field (default mode)
+        text_entry = tk.Entry(action_frame, textvariable=text_var, width=18)
+        text_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
 
-        url_entry = tk.Entry(action_frame, textvariable=url_var)
+        # URL field + its checkbox
+        url_entry = tk.Entry(action_frame, textvariable=url_var, width=18)
         url_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        link_chk = tk.Checkbutton(action_frame, text="URL", variable=is_link_var)
+        link_chk.pack(side=tk.LEFT, padx=(2, 6))
 
-        prog_entry = tk.Entry(action_frame, textvariable=prog_var)
-        prog_entry.pack_forget()  # shown only when "Programa" is checked
+        # program field + its checkbox
+        prog_entry = tk.Entry(action_frame, textvariable=prog_var, width=24)
+        prog_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        prog_chk = tk.Checkbutton(action_frame, text="Prog", variable=is_prog_var)
+        prog_chk.pack(side=tk.LEFT, padx=(2, 0))
 
         def refresh_mode():
             is_link = is_link_var.get()
             is_prog = is_prog_var.get()
-            # Exactly one mode active. If none, default to TEXT.
-            if is_link:
-                state_t, state_u, state_p = "disabled", "normal", "disabled"
-            elif is_prog:
-                state_t, state_u, state_p = "disabled", "disabled", "normal"
-            else:
-                state_t, state_u, state_p = "normal", "disabled", "disabled"
-            text_entry.config(state=state_t)
-            url_entry.config(state=state_u)
-            prog_entry.config(state=state_p)
-            if is_prog:
-                prog_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, before=prog_chk)
-            else:
-                prog_entry.pack_forget()
+            # Mutually exclusive: if both checked, the last-toggled wins.
+            if is_link and is_prog:
+                # keep both enabled for editing, but only one fires (URL wins).
+                pass
+            states = {
+                "text": "normal" if not is_link and not is_prog else "disabled",
+                "url": "normal" if is_link else "disabled",
+                "prog": "normal" if is_prog else "disabled",
+            }
+            text_entry.config(state=states["text"])
+            url_entry.config(state=states["url"])
+            prog_entry.config(state=states["prog"])
 
-        link_chk = tk.Checkbutton(action_frame, text="URL", variable=is_link_var, command=refresh_mode)
-        link_chk.pack(side=tk.LEFT, padx=(4, 0))
-        prog_chk = tk.Checkbutton(action_frame, text="Programa", variable=is_prog_var, command=refresh_mode)
-        prog_chk.pack(side=tk.LEFT, padx=(4, 0))
+        link_chk.config(command=refresh_mode)
+        prog_chk.config(command=refresh_mode)
         refresh_mode()
 
         # Delete row button

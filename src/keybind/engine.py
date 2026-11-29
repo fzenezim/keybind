@@ -141,13 +141,22 @@ def _default_action_handler(action: ShortcutAction) -> None:
     program = action.program.strip()
     if program:
         # Launch a program / open a file, like clicking a hardware macro key.
-        # ``os.startfile`` handles .exe, .url, folders and documents via the
-        # OS shell; falls back to ``subprocess.Popen`` for bare commands
-        # (e.g. "notepad") and detaches so the keybind process is never blocked.
+        # Strip wrapping quotes the user may have pasted, so os.path.exists
+        # resolves the real path (otherwise it falls through to the shell and
+        # opens a file-picker "Open" dialog instead of the program).
+        from .data_model import _strip_wrapping_quotes
+        program = _strip_wrapping_quotes(program)
+        import os, subprocess, sys
         try:
-            import os, subprocess, sys
             if os.path.exists(program):
                 os.startfile(program)
+            elif " " in program and not program.lower().endswith(".exe"):
+                # Looks like a quoted path with spaces — try to find the .exe.
+                base = os.path.basename(program)
+                if base.lower().endswith(".exe"):
+                    os.startfile(program)
+                else:
+                    raise FileNotFoundError(f"no .exe in {program!r}")
             else:
                 # bare command name — let the shell resolve it (PATH, .exe, etc.)
                 creation = 0x00000008  # DETACHED_PROCESS

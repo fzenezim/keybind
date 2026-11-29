@@ -89,6 +89,22 @@ def _canonical(key):
     return key
 
 
+def test_strip_wrapping_quotes():
+    from keybind.data_model import _strip_wrapping_quotes
+    # double-quoted path
+    assert _strip_wrapping_quotes('"C:\\\\Program Files\\\\app.exe"') == "C:\\\\Program Files\\\\app.exe"
+    # single-quoted
+    assert _strip_wrapping_quotes("'C:\\\\app.exe'") == "C:\\\\app.exe"
+    # bare command untouched
+    assert _strip_wrapping_quotes("notepad") == "notepad"
+    # no wrapping quotes (leading/trailing whitespace stripped)
+    assert _strip_wrapping_quotes("  notepad  ") == "notepad"
+    # single char that is itself a quote
+    assert _strip_wrapping_quotes('"') == '"'
+    # empty
+    assert _strip_wrapping_quotes("") == ""
+
+
 def test_shortcut_action_text_valid():
     sa = ShortcutAction(text="hello")
     assert sa.is_valid
