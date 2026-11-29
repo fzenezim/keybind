@@ -52,6 +52,29 @@ def test_to_pynput_str_matches_real_key_press():
         assert hk._keys == {Key.ctrl, KeyCode.from_char(ch)}
 
 
+def test_to_pynput_str_function_and_special_keys():
+    """Regression: F-keys and other non-character keys (space, arrows) must
+    be encoded as their VK, because pynput feeds KeyCode(VK) for them (their
+    .char is None) — a bare name like 'f1' would never match a real press."""
+    from pynput.keyboard import HotKey, Key, KeyCode
+    from keybind.data_model import _SPECIAL_VK
+
+    # F1–F12
+    for i in range(1, 13):
+        name = f"f{i}"
+        combo = KeyCombo(keys=["ctrl", name])
+        s = combo.to_pynput_str()
+        assert s == f"<ctrl>+<{_SPECIAL_VK[name]}>", s
+        hk = HotKey(HotKey.parse(s), None)
+        assert hk._keys == {Key.ctrl, KeyCode(_SPECIAL_VK[name])}
+
+    # space / arrows / enter
+    for name, vk in (("space", 32), ("down", 40), ("enter", 13)):
+        combo = KeyCombo(keys=["ctrl", name])
+        hk = HotKey(HotKey.parse(combo.to_pynput_str()), None)
+        assert hk._keys == {Key.ctrl, KeyCode(vk)}
+
+
 def _canonical(key):
     """Mirror pynput's GlobalHotKeys.canonical for a KeyCode/Key."""
     from pynput.keyboard import Key

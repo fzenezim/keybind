@@ -40,22 +40,38 @@ def _vk_for_char(ch: str):
         return None
 
 
+# Special keys (no printable char) and their Windows virtual-key codes.
+# Encoded as ``<VK>`` in hotkey strings — the pynput listener feeds
+# ``KeyCode(VK)`` for these (their ``.char`` is None), so a bare name would
+# never match.
+_SPECIAL_VK = {
+    "f1": 112, "f2": 113, "f3": 114, "f4": 115, "f5": 116, "f6": 117,
+    "f7": 118, "f8": 119, "f9": 120, "f10": 121, "f11": 122, "f12": 123,
+    "space": 32, "tab": 9, "enter": 13, "return": 13, "esc": 27, "escape": 27,
+    "backspace": 8, "delete": 46, "del": 46, "insert": 45, "ins": 45,
+    "home": 36, "end": 35, "pageup": 33, "pagedown": 34,
+    "up": 38, "down": 40, "left": 37, "right": 39,
+    "numlock": 144, "scrolllock": 145, "num": 144,
+}
+
+
 def _encode_key(k: str) -> str:
     """Encode ONE key name into a pynput hotkey token.
 
-    pynput *normalizes* the key the user actually presses: the listener feeds
-    the listener ``KeyCode(VK)`` for symbols and ``KeyCode(char)`` for letters
-    and digits. The hotkey string must therefore contain the *same* form the
-    listener produces, or ``key in self._keys`` never matches:
+    pynput *normalizes* the key the user actually presses, and the hotkey
+    string must contain the *same* form or ``key in self._keys`` never matches:
 
     - modifiers            -> ``<ctrl>`` etc. (pynput parses to ``Key.*``)
     - letters & digits     -> bare char (``a``, ``1``)  — matches ``KeyCode(char)``
-    - symbols (incl. ``-`` ``+``) -> ``<VK>`` of the physical key — matches ``KeyCode(VK)``
-      (``+`` must be bracketed anyway because pynput splits on ``+``)
+    - symbols (incl. ``-`` ``+``) -> ``<VK>`` of the physical key — matches
+      ``KeyCode(VK)`` (``+`` must be bracketed anyway: pynput splits on ``+``)
+    - special keys (``f1``–``f12``, ``space``, arrows, ``enter``, ``tab`` ...)
+      -> ``<VK>`` — these have no char, the listener feeds ``KeyCode(VK)``
     - shift-only symbols   -> bare char (``!``, ``@``) — no direct VK, and
       pressing them yields ``KeyCode(char)``
 
-    The VK is looked up with ``VkKeyScanW`` so it follows the user's layout.
+    The symbol VK is looked up with ``VkKeyScanW`` so it follows the user's
+    keyboard layout.
     """
     kl = k.lower()
     _MODS = {
@@ -64,13 +80,17 @@ def _encode_key(k: str) -> str:
     }
     if kl in _MODS:
         return f"<{kl}>"
+    # Special keys that have no character: encode by their VK so they match the
+    # KeyCode(VK) the listener feeds. (F1–F12, space, arrows, enter, tab, ...)
+    if kl in _SPECIAL_VK:
+        return f"<{_SPECIAL_VK[kl]}>"
     if len(k) == 1 and k.isalnum():
         return k  # letter or digit
     if len(k) == 1:
         vk = _vk_for_char(k)
         if vk:
             return f"<{vk}>"
-    return k  # fallback: leave as-is (rare)
+    return k  # fallback: leave as-is (rare / unknown)
 
 
 @dataclass

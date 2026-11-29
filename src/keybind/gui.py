@@ -40,8 +40,8 @@ class KeybindApp:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.root.title("Keybind - Global Hotkeys")
-        self.root.geometry("640x420")
-        self.root.minsize(520, 320)
+        self.root.geometry("820x460")
+        self.root.minsize(680, 360)
 
         self.config = Config.load()
         self._engine = None
@@ -240,8 +240,10 @@ class KeybindApp:
             name = "menu"
         elif ks.startswith("caps"):
             name = "caps"
-        elif ks in ("plus", "add"):
+        elif ks in ("plus", "add", "equal"):
             name = "+"
+        elif ks.startswith("f") and ks[1:].isdigit():
+            name = ks  # f1..f12 (already lowercase)
         else:
             # Regular typed character (letter/digit/symbol).
             ch = event.char
