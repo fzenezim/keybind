@@ -20,6 +20,9 @@ venv/
 Thumbs.db
 desktop.ini
 
+# Pasta local de dependências (criada pelo instalar.py — portável)
+deps/
+
 # Build artifacts
 *.spec
 !keybind.spec
