@@ -80,29 +80,30 @@ class KeybindApp:
         rows_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
 
         canvas = tk.Canvas(rows_frame, highlightthickness=0)
+        self._rows_canvas = canvas
         scrollbar = tk.Scrollbar(rows_frame, orient=tk.VERTICAL, command=canvas.yview)
         self._rows_inner = tk.Frame(canvas)
-        self._rows_inner.bind(
-            "<Configure>",
-            lambda e: canvas.configure(scrollregion=canvas.bbox("all")),
-        )
-        # Tagged so we can resize it to the canvas width (full-width rows).
-        canvas.create_window((0, 0), window=self._rows_inner, anchor="nw", tags="inner_win")
+        # Tagged so _on_canvas_configure can resize it to the canvas width.
+        self._canvas_win_id = canvas.create_window((0, 0), window=self._rows_inner, anchor="nw", tags="inner_win")
         canvas.configure(yscrollcommand=scrollbar.set)
         canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
 
-        # Keep the inner frame full-width so every shortcut row spans the canvas
-        # (otherwise it shrinks to the canvas width and rows don't line up).
-        self._rows_inner.bind(
-            "<Configure>",
-            lambda e: canvas.itemconfig(canvas.find_withtag("inner_win")[0], width=e.width)
-            if canvas.find_withtag("inner_win") else None,
-        )
+        # Keep the inner frame the same width as the canvas, otherwise the canvas
+        # window item defaults to width=1 and every row is drawn in a 1-px strip
+        # (invisible rows + a bogus scrollbar thumb). Re-sync the scrollregion
+        # only AFTER the width is set, so bbox("all") measures real content.
+        self._on_canvas_configure = lambda e: self._sync_canvas_width(e)
+        canvas.bind("<Configure>", self._on_canvas_configure)
+        self._rows_inner.bind("<Configure>", self._on_canvas_configure)
 
         # Populate rows
         for i, sc in enumerate(self.config.shortcuts):
             self._add_row_widget(sc, index=i)
+
+        # Force the very first sync now (no event has fired yet at build time).
+        self.root.update_idletasks()
+        self._sync_canvas_width(None)
 
         # Add button
         btn_frame = tk.Frame(self.root)
@@ -248,6 +249,27 @@ class KeybindApp:
             "is_prog_var": is_prog_var,
             "shortcut": shortcut,
         })
+
+    def _sync_canvas_width(self, event):
+        """Keep the canvas window item the same width as the canvas.
+
+        ``create_window`` defaults the item width to 1 px. Until we match the
+        canvas, every row inside the inner frame is drawn in a 1-px strip —
+        the classic "scrollbar shows but the list is invisible" bug. We also
+        re-sync ``scrollregion`` only after the width is set, so
+        ``bbox("all")`` measures real (full-width) content instead of a
+        1-px-wide strip.
+        """
+        canvas = getattr(self, "_rows_canvas", None)
+        if canvas is None:
+            return
+        try:
+            target = canvas.winfo_width()
+        except tk.TclError:
+            return
+        if target > 1:
+            canvas.itemconfigure(self._canvas_win_id, width=target)
+        canvas.configure(scrollregion=canvas.bbox("all") or (0, 0, 0, 0))
 
     def _on_keyentry(self, event, entry):
         """Edit a key-combo field by typing.
