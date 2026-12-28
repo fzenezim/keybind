@@ -40,8 +40,10 @@ class KeybindApp:
     def __init__(self, root: tk.Tk):
         self.root = root
         self.root.title("Keybind - Global Hotkeys")
-        self.root.geometry("1000x480")
-        self.root.minsize(840, 400)
+        # Taller window: each shortcut now spans TWO rows (keys row + action
+        # row), so more shortcuts fit comfortably before the scrollbar kicks in.
+        self.root.geometry("720x640")
+        self.root.minsize(620, 460)
 
         self.config = Config.load()
         self._engine = None
@@ -84,10 +86,19 @@ class KeybindApp:
             "<Configure>",
             lambda e: canvas.configure(scrollregion=canvas.bbox("all")),
         )
-        canvas.create_window((0, 0), window=self._rows_inner, anchor="nw")
+        # Tagged so we can resize it to the canvas width (full-width rows).
+        canvas.create_window((0, 0), window=self._rows_inner, anchor="nw", tags="inner_win")
         canvas.configure(yscrollcommand=scrollbar.set)
         canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+
+        # Keep the inner frame full-width so every shortcut row spans the canvas
+        # (otherwise it shrinks to the canvas width and rows don't line up).
+        self._rows_inner.bind(
+            "<Configure>",
+            lambda e: canvas.itemconfig(canvas.find_withtag("inner_win")[0], width=e.width)
+            if canvas.find_withtag("inner_win") else None,
+        )
 
         # Populate rows
         for i, sc in enumerate(self.config.shortcuts):
@@ -109,36 +120,49 @@ class KeybindApp:
         ).pack(side=tk.RIGHT)
 
     def _add_row_widget(self, shortcut: Shortcut, index: int):
-        """Add a visual row for a shortcut to the inner frame."""
-        row = tk.Frame(self._rows_inner)
-        row.pack(fill=tk.X, pady=3)
+        """Add a visual block for a shortcut: TWO lines.
 
-        # Enabled checkbox
+        Line 1 — [checkbox] [key chips .........]
+        Line 2 — [action fields .................] [Delete]
+
+        The two-line split means the key-combo row never fights the action
+        row for horizontal space, so adding a 4th/5th key chip just grows the
+        chip row in place instead of wrapping the whole shortcut onto extra
+        lines (the layout that used to break when the user added keys).
+        """
+        outer = tk.Frame(self._rows_inner)
+        outer.pack(fill=tk.X, pady=4, padx=2)
+        outer.grid_columnconfigure(0, weight=1)
+
+        # ── Line 1: enabled checkbox + key chips ────────────────────────
+        line1 = tk.Frame(outer)
+        line1.grid(row=0, column=0, sticky="ew", padx=(2, 2))
+        line1.grid_columnconfigure(1, weight=1)
+
         chk_var = tk.BooleanVar(value=shortcut.enabled)
-        tk.Checkbutton(row, variable=chk_var, width=1).pack(side=tk.LEFT, padx=(2, 4))
+        tk.Checkbutton(line1, variable=chk_var, width=1).grid(row=0, column=0, padx=(2, 6))
 
-        # Key combo widgets
-        keys_frame = tk.Frame(row)
-        keys_frame.pack(side=tk.LEFT, padx=(0, 6))
+        keys_frame = tk.Frame(line1)
+        keys_frame.grid(row=0, column=1, sticky="ew")
 
         key_entries = []
+
+        def _make_chip(parent):
+            """Create one chip Entry (fixed width, key name in it)."""
+            e = tk.Entry(parent, width=4, font=("Consolas", 10), justify="center",
+                         relief="solid", bd=1)
+            e.bind("<KeyRelease>", lambda ev, w=e: self._on_keyentry(ev, w))
+            e.pack(side=tk.LEFT, padx=2)
+            return e
+
         for key_name in shortcut.combo.keys:
-            entry = tk.Entry(keys_frame, width=6, font=("Consolas", 9))
-            entry.insert(0, key_name)
-            entry.pack(side=tk.LEFT, padx=1)
-            # Allow editing ANY key field (including the first), by typing the
-            # key name. <KeyRelease> fires for both plain chars and for
-            # modifier key-presses (ctrl/shift/...), which we map to names.
-            entry.bind("<KeyRelease>", lambda e, w=entry: self._on_keyentry(e, w))
-            key_entries.append(entry)
+            e = _make_chip(keys_frame)
+            e.insert(0, key_name)
+            key_entries.append(e)
 
         def add_key():
             if len(key_entries) < 5:
-                e = tk.Entry(keys_frame, width=6, font=("Consolas", 9))
-                e.bind("<KeyRelease>", lambda ev, w=e: self._on_keyentry(ev, w))
-                # side=tk.LEFT is the fix: without it the new field pushes the
-                # row down instead of lining up in the key-combo row.
-                e.pack(side=tk.LEFT, padx=1)
+                e = _make_chip(keys_frame)
                 key_entries.append(e)
                 e.focus_set()
 
@@ -147,14 +171,21 @@ class KeybindApp:
                 last = key_entries.pop()
                 last.destroy()
 
-        tk.Button(keys_frame, text="+", width=2, command=add_key).pack(side=tk.LEFT, padx=(2, 0))
-        tk.Button(keys_frame, text="-", width=2, command=remove_key).pack(side=tk.LEFT, padx=(0, 4))
+        tk.Button(keys_frame, text=" + ", width=3, command=add_key).pack(
+            side=tk.LEFT, padx=(4, 0))
+        tk.Button(keys_frame, text=" − ", width=3, command=remove_key).pack(
+            side=tk.LEFT, padx=(0, 2))
 
-        # Action area — 3 fields in one row: [text] [URL ☐] [program] [Programa ☐]
-        # The user checks a box to tell which field is the active action.
-        # TEXT is the default (no box needed); URL and Programa each have a box.
-        action_frame = tk.Frame(row)
-        action_frame.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
+        # ── Line 2: action fields + delete button ───────────────────────
+        line2 = tk.Frame(outer)
+        line2.grid(row=1, column=0, sticky="ew", padx=(2, 2), pady=(2, 2))
+        line2.grid_columnconfigure(0, weight=1)
+
+        action_frame = tk.Frame(line2)
+        action_frame.grid(row=0, column=0, sticky="ew", padx=(16, 4))
+        action_frame.grid_columnconfigure(0, weight=1)
+        action_frame.grid_columnconfigure(2, weight=1)
+        action_frame.grid_columnconfigure(4, weight=1)
 
         is_link_var = tk.BooleanVar(value=shortcut.action.is_link)
         is_prog_var = tk.BooleanVar(value=bool(shortcut.action.program.strip()))
@@ -162,29 +193,25 @@ class KeybindApp:
         url_var = tk.StringVar(value=shortcut.action.url)
         prog_var = tk.StringVar(value=shortcut.action.program)
 
-        # text field (default mode)
-        text_entry = tk.Entry(action_frame, textvariable=text_var, width=18)
-        text_entry.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
+        # Text field (default mode) — column 0
+        text_entry = tk.Entry(action_frame, textvariable=text_var, width=14)
+        text_entry.grid(row=0, column=0, sticky="ew", padx=(0, 4))
 
-        # URL field + its checkbox
-        url_entry = tk.Entry(action_frame, textvariable=url_var, width=18)
-        url_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        # URL field + checkbox — columns 1/2
+        url_entry = tk.Entry(action_frame, textvariable=url_var, width=14)
+        url_entry.grid(row=0, column=2, sticky="ew", padx=(0, 2))
         link_chk = tk.Checkbutton(action_frame, text="URL", variable=is_link_var)
-        link_chk.pack(side=tk.LEFT, padx=(2, 6))
+        link_chk.grid(row=0, column=1, padx=(4, 2))
 
-        # program field + its checkbox
-        prog_entry = tk.Entry(action_frame, textvariable=prog_var, width=24)
-        prog_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        # Program field + checkbox — columns 3/4
+        prog_entry = tk.Entry(action_frame, textvariable=prog_var, width=18)
+        prog_entry.grid(row=0, column=4, sticky="ew", padx=(0, 2))
         prog_chk = tk.Checkbutton(action_frame, text="Prog", variable=is_prog_var)
-        prog_chk.pack(side=tk.LEFT, padx=(2, 0))
+        prog_chk.grid(row=0, column=3, padx=(4, 2))
 
         def refresh_mode():
             is_link = is_link_var.get()
             is_prog = is_prog_var.get()
-            # Mutually exclusive: if both checked, the last-toggled wins.
-            if is_link and is_prog:
-                # keep both enabled for editing, but only one fires (URL wins).
-                pass
             states = {
                 "text": "normal" if not is_link and not is_prog else "disabled",
                 "url": "normal" if is_link else "disabled",
@@ -198,7 +225,7 @@ class KeybindApp:
         prog_chk.config(command=refresh_mode)
         refresh_mode()
 
-        # Delete row button
+        # Delete button — right side of line 2
         def delete_row():
             if len(self.config.shortcuts) <= 1:
                 self._status_label.config(text="Cannot delete the last shortcut", fg="red")
@@ -207,10 +234,11 @@ class KeybindApp:
             self._refresh_rows()
             self._status_label.config(text="Shortcut deleted", fg="orange")
 
-        tk.Button(row, text="Delete", width=6, command=delete_row).pack(side=tk.RIGHT, padx=(4, 0))
+        tk.Button(line2, text="Delete", width=7, command=delete_row).grid(
+            row=0, column=1, padx=(4, 0))
 
         self._row_widgets.append({
-            "frame": row,
+            "frame": outer,
             "chk_var": chk_var,
             "key_entries": key_entries,
             "text_var": text_var,
