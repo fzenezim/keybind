@@ -365,6 +365,30 @@ class KeybindApp:
             if not messagebox.askokcancel("Keybind - Conflict", msg):
                 self._status_label.config(text="Save cancelled (conflict)", fg="orange")
                 return
+
+        # Subset conflict: one combo is a prefix of another (e.g. ctrl+shift vs
+        # ctrl+shift+a). The shorter fires first and eats the longer, so the
+        # longer shortcut would NEVER type its text — this is exactly the
+        # "text shortcut opens a program instead of typing" symptom.
+        subset = self.config.find_subset_conflicts()
+        if subset:
+            lines = [
+                f"  '{short}' is a subset of '{long}'  (rows #{si + 1} and #{li + 1})"
+                for short, long, si, li in subset
+            ]
+            msg = (
+                "Key-combo nesting detected:\n\n"
+                + "\n".join(lines)
+                + "\n\n"
+                "The SHORTER combo fires first, so the longer one will never "
+                "run.\n"
+                "Change the shorter combo to a different set of keys.\n\n"
+                "Save anyway?"
+            )
+            if not messagebox.askokcancel("Keybind - Nested combos", msg):
+                self._status_label.config(text="Save cancelled (nested combo)", fg="orange")
+                return
+
         self.config.save()
         if self._engine:
             self._engine.reload()

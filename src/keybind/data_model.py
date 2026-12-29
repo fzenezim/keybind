@@ -227,3 +227,29 @@ class Config:
             for combo, idxs in combo_map.items()
             if len(idxs) > 1
         ]
+
+    def find_subset_conflicts(self) -> list:
+        """Find pairs of enabled shortcuts where one combo is a SUBSET of the
+        other, e.g. ``ctrl+shift`` vs ``ctrl+shift+a``.
+
+        This is a distinct conflict from identical combos: the pynput
+        ``GlobalHotKeys`` fires the *shortest* combo the instant its keys are
+        all down, so the longer combo (``ctrl+shift+a``) is never reached —
+        the shorter one eats it. (Verified: pressing ctrl+shift+a fired the
+        ``ctrl+shift`` shortcut, not the 3-key one.)
+
+        Returns a list of ``(shorter_combo_str, longer_combo_str, i, j)``.
+        """
+        import itertools
+        out = []
+        for i, j in itertools.combinations(range(len(self.shortcuts)), 2):
+            a, b = self.shortcuts[i], self.shortcuts[j]
+            if not (a.enabled and b.enabled):
+                continue
+            sa = {k.lower() for k in a.combo.keys}
+            sb = {k.lower() for k in b.combo.keys}
+            if sa < sb:      # strict subset
+                out.append((a.combo.to_str(), b.combo.to_str(), i, j))
+            elif sb < sa:
+                out.append((b.combo.to_str(), a.combo.to_str(), j, i))
+        return out

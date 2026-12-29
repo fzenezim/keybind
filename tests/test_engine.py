@@ -56,3 +56,37 @@ def test_engine_reload():
     assert engine.is_running
     engine.stop()
     assert not engine.is_running
+
+
+def test_type_text_robust_uses_clipboard_for_accents():
+    """_type_text_robust must deliver accented text via Ctrl+V (clipboard),
+    NOT pyautogui.write — the installed pyautogui build maps only ASCII
+    (VkKeyScanA, range 32-128) and silently drops ã/õ/â/ê/ô, so
+    "Arroz com Feijão" came out as "Arroz com Feijo".
+
+    We verify the observable behaviour: it issues a Ctrl+V hotkey (paste),
+    and it does NOT call pyautogui.write for the accented string.
+    """
+    from keybind.engine import _type_text_robust
+    with patch("pyautogui.hotkey") as fake_hotkey, \
+         patch("pyautogui.write") as fake_write:
+        ok = _type_text_robust("Arroz com Feijão")
+    assert ok is True
+    # Delivered by Ctrl+V (clipboard paste).
+    fake_hotkey.assert_called_with("ctrl", "v")
+    # NOT delivered per-key via write (that path drops the accents).
+    fake_write.assert_not_called()
+
+
+def test_type_text_robust_restores_previous_clipboard():
+    """Whatever was in the clipboard before the shortcut must be restored."""
+    from keybind.engine import _type_text_robust
+    import pyperclip
+
+    state = {"value": "previous-content"}
+    with patch.object(pyperclip, "paste", side_effect=lambda: state["value"]), \
+         patch.object(pyperclip, "copy", side_effect=lambda s: state.__setitem__("value", s)), \
+         patch("pyautogui.hotkey"):
+        _type_text_robust("typed")
+    # After the finally-block, the clipboard is back to what it was.
+    assert state["value"] == "previous-content"

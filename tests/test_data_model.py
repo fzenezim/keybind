@@ -202,3 +202,39 @@ def test_config_get_enabled_shortcuts():
     enabled = cfg.get_enabled_shortcuts()
     assert len(enabled) == 1
     assert enabled[0].combo.keys == ["ctrl", "shift"]
+
+
+def test_find_subset_conflicts_detects_nested_combos():
+    """ctrl+shift is a strict subset of ctrl+shift+a — pynput fires the
+    shorter one first, so the longer one never runs."""
+    cfg = Config(shortcuts=[
+        Shortcut(combo=KeyCombo(keys=["ctrl", "shift"]), enabled=True),
+        Shortcut(combo=KeyCombo(keys=["ctrl", "shift", "a"]), enabled=True),
+        Shortcut(combo=KeyCombo(keys=["ctrl", "f3"]), enabled=True),
+    ])
+    conflicts = cfg.find_subset_conflicts()
+    # Exactly one nested pair: ctrl+shift ⊂ ctrl+shift+a
+    assert len(conflicts) == 1
+    short, long, i, j = conflicts[0]
+    assert short == "ctrl+shift"
+    assert long == "ctrl+shift+a"
+    assert i == 0 and j == 1
+
+
+def test_find_subset_conflicts_ignores_disabled_and_unrelated():
+    """Disabled shortcuts and disjoint combos must not be flagged."""
+    cfg = Config(shortcuts=[
+        Shortcut(combo=KeyCombo(keys=["ctrl", "shift"]), enabled=False),  # off
+        Shortcut(combo=KeyCombo(keys=["ctrl", "shift", "a"]), enabled=True),
+        Shortcut(combo=KeyCombo(keys=["alt", "f1"]), enabled=True),       # disjoint
+    ])
+    assert cfg.find_subset_conflicts() == []
+
+
+def test_find_subset_conflicts_no_false_positive_on_distinct_mods():
+    """ctrl+shift+a and ctrl+alt+a share only part of the set — not subsets."""
+    cfg = Config(shortcuts=[
+        Shortcut(combo=KeyCombo(keys=["ctrl", "shift", "a"]), enabled=True),
+        Shortcut(combo=KeyCombo(keys=["ctrl", "alt", "a"]), enabled=True),
+    ])
+    assert cfg.find_subset_conflicts() == []

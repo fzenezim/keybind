@@ -1,5 +1,6 @@
 """Hotkey engine: monitors global key combos and fires actions."""
 
+import sys
 import threading
 import webbrowser
 from typing import Callable, Optional
@@ -106,6 +107,13 @@ class KeybindEngine:
             def _activate():
                 sc = combo_map.get(combo_str)
                 if sc:
+                    # Diagnostics: log every fire + the action that ran, so a
+                    # "which shortcut fired?" bug is never invisible again.
+                    act = sc.action
+                    kind = ("link:" + (act.url or "")[:40]) if act.is_link else \
+                           ("program:" + (act.program or "")[:40]) if act.program.strip() else \
+                           ("text:" + (act.text or "")[:40])
+                    print(f"[keybind] FIRED {combo_str!r} -> {kind}", file=sys.stderr)
                     self._action_handler(sc.action)
             return _activate
 
@@ -167,5 +175,51 @@ def _default_action_handler(action: ShortcutAction) -> None:
 
     text = action.text
     if text:
+        _type_text_robust(text)
+
+
+def _type_text_pyautogui(text: str) -> bool:
+    """Fallback typer via pyautogui.write (ASCII-only; only used when the
+    clipboard is unavailable)."""
+    try:
         import pyautogui
         pyautogui.write(text)
+        return True
+    except Exception as e:
+        print(f"[keybind] pyautogui.write failed: {e}", file=sys.stderr)
+        return False
+
+
+def _type_text_robust(text: str) -> bool:
+    """Type ``text`` into the focused window, accented/unicode-safe.
+
+    ``pyautogui.write()`` is NOT used for the common case: the installed build
+    maps only ASCII chars (``range(32,128)``) via ``VkKeyScanA`` (US layout),
+    so ``ã``/``õ``/``â``/``ê``/``ô`` (``ord > 127``) are silently dropped —
+    "Arroz com Feijão" came out as "Arroz com Feijo". The clipboard (Ctrl+V)
+    is layout- and encoding-independent and handles any unicode (accents,
+    emoji, CJK). The previous clipboard content is restored afterwards.
+    """
+    try:
+        import pyperclip
+    except ImportError:
+        return _type_text_pyautogui(text)
+    try:
+        previous = pyperclip.paste()
+    except Exception:
+        previous = ""
+    try:
+        pyperclip.copy(text)
+        import pyautogui
+        pyautogui.hotkey("ctrl", "v")
+        return True
+    except Exception:
+        return _type_text_pyautogui(text)
+    finally:
+        try:
+            if previous:
+                pyperclip.copy(previous)
+            else:
+                pyperclip.copy("")
+        except Exception:
+            pass
