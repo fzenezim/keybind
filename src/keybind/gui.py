@@ -149,18 +149,19 @@ class KeybindApp:
         key_entries = []
 
         def _make_chip(parent):
-            """Create one chip Entry (fixed width, key name in it)."""
+            """Create one chip Entry (fixed width, key name in it).
+
+            Packed ``side=tk.LEFT`` in the SAME order the buttons are packed
+            before the chips, so every new chip lands in the line — between
+            the last chip and the end of the row — never after the +/- buttons.
+            """
             e = tk.Entry(parent, width=4, font=("Consolas", 10), justify="center",
                          relief="solid", bd=1)
             e.bind("<KeyRelease>", lambda ev, w=e: self._on_keyentry(ev, w))
             e.pack(side=tk.LEFT, padx=2)
             return e
 
-        for key_name in shortcut.combo.keys:
-            e = _make_chip(keys_frame)
-            e.insert(0, key_name)
-            key_entries.append(e)
-
+        # ── +/- buttons FIRST (left edge), chips flow to their RIGHT ────
         def add_key():
             if len(key_entries) < 5:
                 e = _make_chip(keys_frame)
@@ -173,9 +174,14 @@ class KeybindApp:
                 last.destroy()
 
         tk.Button(keys_frame, text=" + ", width=3, command=add_key).pack(
-            side=tk.LEFT, padx=(4, 0))
-        tk.Button(keys_frame, text=" − ", width=3, command=remove_key).pack(
             side=tk.LEFT, padx=(0, 2))
+        tk.Button(keys_frame, text=" − ", width=3, command=remove_key).pack(
+            side=tk.LEFT, padx=(0, 4))
+
+        for key_name in shortcut.combo.keys:
+            e = _make_chip(keys_frame)
+            e.insert(0, key_name)
+            key_entries.append(e)
 
         # ── Line 2: action fields + delete button ───────────────────────
         line2 = tk.Frame(outer)
